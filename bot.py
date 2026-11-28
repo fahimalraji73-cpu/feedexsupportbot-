@@ -1,14 +1,31 @@
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+import os
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from telegram import Update
 from telegram.ext import (
     Application, CommandHandler, MessageHandler,
     filters, ContextTypes
 )
 
-BOT_TOKEN = "9080057029:AAGV05fSneEq9n3BNkN1Z5X3DHJQ_14oc5M"
-ADMIN_ID = 1749461380  # আপনার Telegram user ID
+# ==========================================
+# এখানে আপনার তথ্য দিন
+# ==========================================
+BOT_TOKEN = "YOUR_BOT_TOKEN_HERE"   # BotFather থেকে পাওয়া টোকেন
+ADMIN_ID = 123456789                # আপনার Telegram ID (userinfobot থেকে)
+# ==========================================
 
-# কোন user এর সাথে কথা হচ্ছে সেটা ট্র্যাক করতে
-active_chat = {}  # admin_side: {admin_id: user_id}
+# Render এর পোর্ট লাইভ রাখার জন্য ফেক সার্ভার
+class DummyServer(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
+
+def run_server():
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(('0.0.0.0', port), DummyServer)
+    server.serve_forever()
 
 # ---------- USER SIDE ----------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -48,10 +65,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if user.id == ADMIN_ID:
         # Case 1: Reply করা হয়েছে কোন user এর মেসেজে
         if msg.reply_to_message and msg.reply_to_message.text:
-            # আমরা reply_to_message এর ভেতরে user_id খুঁজব
-            # সহজ পদ্ধতি: reply করা মেসেজে user_id লিখা থাকবে
             text = msg.reply_to_message.text
-            import re
             match = re.search(r"ID:\s*(\d+)", text)
             if match:
                 target_id = int(match.group(1))
@@ -87,14 +101,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ---- USER থেকে আসছে ----
-    # Admin কে forward করা
     try:
         await context.bot.forward_message(
             chat_id=ADMIN_ID,
             from_chat_id=msg.chat_id,
             message_id=msg.message_id
         )
-        # সাথে user info পাঠানো (reply ধরার জন্য)
         await context.bot.send_message(
             ADMIN_ID,
             f"⬆️ উপরের মেসেজটি এই user থেকে:\nID: `{user.id}`\nName: {user.full_name}",
@@ -107,10 +119,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ---------- MAIN ----------
 def main():
+    # Render এর জন্য ফেক সার্ভার চালু
+    threading.Thread(target=run_server, daemon=True).start()
+    
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, handle_message))
-    # /reply কে command হিসেবে ধরার জন্য:
     app.add_handler(MessageHandler(filters.COMMAND, handle_message))
     print("Bot চালু হয়েছে...")
     app.run_polling()
